@@ -1,0 +1,10 @@
+# ByteTrack tuned for YOLO-World's low, flickering confidences on the glasses camera:
+# keep weak detections attached to existing objects so the same object keeps its id (and its Gemini answer).
+# track_buffer stays short: a long buffer re-attaches an old object's id to a different object after a head turn.
+tracker_type: bytetrack
+track_high_thresh: 0.15
+track_low_thresh: 0.05
+new_track_thresh: 0.2
+track_buffer: 10
+match_thresh: 0.8
+fuse_score: True

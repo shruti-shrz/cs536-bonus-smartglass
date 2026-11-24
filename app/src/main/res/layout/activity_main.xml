@@ -29,6 +29,15 @@
         android:layout_width="match_parent"
         android:layout_height="80dp"
         android:text="VIEW (run on phone)"
-        android:textSize="16sp" />
+        android:textSize="16sp"
+        android:layout_marginBottom="24dp" />
+
+    <Button
+        android:id="@+id/btnEcoLens"
+        android:layout_width="match_parent"
+        android:layout_height="80dp"
+        android:text="ECOLENS AI (run on phone)"
+        android:textSize="16sp"
+        android:backgroundTint="#2E7D32" />
 
 </LinearLayout>

@@ -13,3 +13,11 @@
 .externalNativeBuild
 .cxx
 local.properties
+.idea/
+
+# laptop server: secrets, downloaded model weights, local runtime state
+server/gemini_key.txt
+server/*.pt
+server/weights/
+server/settings.json
+__pycache__/

@@ -15,10 +15,15 @@ public class MainActivity extends AppCompatActivity {
         Button btnStream = findViewById(R.id.btnStream);
         Button btnView = findViewById(R.id.btnView);
 
+        Button btnEcoLens = findViewById(R.id.btnEcoLens);
+
         btnStream.setOnClickListener(v ->
                 startActivity(new Intent(this, StreamerActivity.class)));
 
         btnView.setOnClickListener(v ->
                 startActivity(new Intent(this, ViewerActivity.class)));
+
+        btnEcoLens.setOnClickListener(v ->
+                startActivity(new Intent(this, EcoLensActivity.class)));
     }
 }

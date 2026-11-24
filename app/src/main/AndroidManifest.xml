@@ -32,11 +32,16 @@
 
         <activity
             android:name=".StreamerActivity"
-            android:exported="false"
+            android:exported="true"
             android:screenOrientation="landscape" />
 
         <activity
             android:name=".ViewerActivity"
+            android:exported="true"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".EcoLensActivity"
             android:exported="false" />
 
     </application>
