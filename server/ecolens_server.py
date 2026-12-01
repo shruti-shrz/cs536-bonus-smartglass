@@ -101,7 +101,7 @@ Return JSON only: {{"label": "...", "parts": [{{"name": "...", "category": "..."
 - If the crop does not show a disposable object (a person, hand, wall, floor, door, furniture), return {{"label": null}}."""
 
 cond = threading.Condition()
-frame = {"jpeg": None, "id": 0}
+frame = {"jpeg": None, "id": 0, "time": 0.0}
 result_lock = threading.Lock()
 result = {"items": [], "updated": 0.0, "yolo_fps": 0.0, "error": ""}
 
@@ -281,7 +281,8 @@ def detector_worker():
     last_id, n, t_fps = 0, 0, time.time()
     while True:
         with cond:
-            cond.wait_for(lambda: frame["id"] != last_id or control["mode"] != "running", timeout=1)
+            cond.wait_for(lambda: frame["id"] != last_id or control["reset"], timeout=1)
+            is_new = frame["id"] != last_id
             jpeg, last_id = frame["jpeg"], frame["id"]
         if control["reset"]:
             control["reset"] = False
@@ -291,7 +292,7 @@ def detector_worker():
                 model.predictor.trackers[0].reset()
             except (AttributeError, IndexError, TypeError):
                 pass    # tracker not created yet
-        if control["mode"] != "running" or jpeg is None:
+        if control["mode"] != "running" or not is_new:
             with result_lock:
                 result["items"] = []
                 result["updated"] = time.time()
@@ -381,6 +382,7 @@ def snapshot():
         d = dict(result)
     d["age"] = round(time.time() - d["updated"], 2) if d["updated"] else None
     d["latency_ms"] = int(1000 / d["yolo_fps"]) if d["yolo_fps"] else 0
+    d["frame_age"] = round(time.time() - frame["time"], 2) if frame["time"] else None
     d["mode"] = control["mode"]
     d["settings"] = settings
     return d
@@ -391,6 +393,8 @@ def set_mode(mode):
         return
     if mode == "stopped":
         control["reset"] = True
+    elif control["mode"] == "stopped" and frame["time"]:
+        frame["time"] = time.time()     # the glasses need a moment to notice Start; don't report them as lost
     control["mode"] = mode
     log(f"mode -> {mode}")
     with cond:
@@ -402,12 +406,13 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <style>
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:#000;font-family:system-ui,sans-serif}
-body{display:flex;align-items:center;justify-content:center}
-#wrap{position:relative;width:100%}
+body{--bar:calc(64px + env(safe-area-inset-bottom));--ar:1.3333;box-sizing:border-box;padding-bottom:var(--bar);
+  display:flex;align-items:center;justify-content:center;overflow:hidden}
+#wrap{position:relative;width:min(100vw,calc((100vh - var(--bar)) * var(--ar)))}
 #v{display:block;width:100%;height:auto}
 #c{position:absolute;inset:0;width:100%;height:100%}
 #mode{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 18px;border-radius:8px;
-  background:rgba(0,0,0,.75);color:#fff;font:700 20px system-ui,sans-serif;letter-spacing:.08em}
+  background:rgba(0,0,0,.75);color:#fff;font:700 20px system-ui,sans-serif;letter-spacing:.08em;text-align:center}
 #bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:center;
   padding:10px max(12px,env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
   background:rgba(20,22,26,.92)}
@@ -421,7 +426,7 @@ body{display:flex;align-items:center;justify-content:center}
 #panel select{font-size:15px;padding:6px;border-radius:6px}
 #panel .row{display:flex;gap:8px}
 </style></head><body>
-<div id="wrap"><img id="v" src="/stream" alt="Glasses camera"><canvas id="c"></canvas><div id="mode" hidden></div></div>
+<div id="wrap"><img id="v" src="/stream" alt=""><canvas id="c"></canvas><div id="mode" hidden></div></div>
 <div id="bar">
   <button data-mode="running">Start</button><button data-mode="paused">Pause</button>
   <button data-mode="stopped">Stop</button><button id="gear">Settings</button>
@@ -441,7 +446,15 @@ const modeEl=document.getElementById('mode'),panel=document.getElementById('pane
 document.querySelectorAll('#bar [data-mode]').forEach(b=>b.onclick=()=>post('/control',{mode:b.dataset.mode}).then(showMode));
 function showMode(d){
   document.querySelectorAll('#bar [data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===d.mode));
-  modeEl.hidden=d.mode==='running';modeEl.textContent=d.mode==='paused'?'PAUSED':'STOPPED';
+  const msg=d.mode==='stopped'?'STOPPED':d.frame_age===null?'WAITING FOR GLASSES':
+    d.frame_age>3?'GLASSES DISCONNECTED':d.mode==='paused'?'PAUSED':'';
+  modeEl.hidden=!msg;modeEl.textContent=msg;
+}
+let offline=false;
+function serverLost(){offline=true;modeEl.hidden=false;modeEl.textContent='LAPTOP SERVER OFFLINE'}
+function serverBack(){
+  if(offline){offline=false;img.src='/stream?'+Date.now()}    // the old video connection died with the server
+  if(img.naturalHeight)document.body.style.setProperty('--ar',img.naturalWidth/img.naturalHeight);
 }
 document.getElementById('gear').onclick=async()=>{
   const s=await (await fetch('/settings',{cache:'no-store'})).json();
@@ -486,7 +499,9 @@ function draw(d){
   }
 }
 async function tick(){
-  try{const d=await (await fetch('/detections',{cache:'no-store'})).json();showMode(d);draw(d)}catch(e){}
+  let d=null;
+  try{d=await (await fetch('/detections',{cache:'no-store',signal:AbortSignal.timeout(3000)})).json()}catch(e){}
+  if(d){serverBack();showMode(d);draw(d)}else{serverLost();draw({items:[],age:null})}
   setTimeout(tick,200);
 }
 img.addEventListener('load',()=>draw({items:[],age:null}),{once:true});
@@ -515,6 +530,7 @@ class Handler(BaseHTTPRequestHandler):
                 with cond:
                     frame["jpeg"] = body
                     frame["id"] += 1
+                    frame["time"] = time.time()
                     cond.notify_all()
             self.send_body(json.dumps(snapshot()).encode(), "application/json")
             return
@@ -547,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(json.dumps(snapshot()).encode(), "application/json")
         elif self.path == "/settings":
             self.send_body(json.dumps(settings).encode(), "application/json")
-        elif self.path == "/stream":
+        elif self.path.split("?")[0] == "/stream":
             self.stream()
         else:
             self.send_error(404)
